@@ -1,0 +1,229 @@
+//@version=5
+strategy("Mean Reversion Trading Bot v6", 
+         shorttitle="MR Bot", 
+         overlay=true, 
+         initial_capital=10000, 
+         default_qty_type=strategy.percent_of_equity, 
+         default_qty_value=2,
+         commission_type=strategy.commission.percent,
+         commission_value=0.1,
+         slippage=2)
+
+// ============================================================================
+// INPUT PARAMETERS
+// ============================================================================
+
+// RSI Settings
+rsi_length = input.int(14, "RSI Length", minval=1, maxval=50, group="RSI Settings")
+rsi_oversold = input.int(30, "RSI Oversold Level", minval=10, maxval=50, group="RSI Settings")
+rsi_overbought = input.int(70, "RSI Overbought Level", minval=50, maxval=90, group="RSI Settings")
+rsi_neutral_low = input.int(45, "RSI Neutral Low", minval=40, maxval=50, group="RSI Settings")
+rsi_neutral_high = input.int(55, "RSI Neutral High", minval=50, maxval=60, group="RSI Settings")
+
+// Bollinger Bands Settings
+bb_length = input.int(20, "Bollinger Bands Length", minval=1, maxval=100, group="Bollinger Bands")
+bb_mult = input.float(2.0, "BB Standard Deviation", minval=0.1, maxval=5.0, step=0.1, group="Bollinger Bands")
+
+// EMA Settings
+ema_short = input.int(20, "Short EMA", minval=1, maxval=100, group="EMA Settings")
+ema_long = input.int(100, "Long EMA", minval=50, maxval=200, group="EMA Settings")
+
+// ATR Settings
+atr_length = input.int(14, "ATR Length", minval=1, maxval=50, group="ATR Settings")
+atr_mult_sl = input.float(1.5, "ATR Stop Loss Multiplier", minval=0.1, maxval=5.0, step=0.1, group="ATR Settings")
+atr_mult_tp = input.float(2.0, "ATR Take Profit Multiplier", minval=0.1, maxval=5.0, step=0.1, group="ATR Settings")
+
+// Risk Management
+max_risk_per_trade = input.float(2.0, "Max Risk Per Trade (%)", minval=0.1, maxval=10.0, step=0.1, group="Risk Management")
+max_drawdown = input.float(20.0, "Max Drawdown (%)", minval=5.0, maxval=50.0, step=1.0, group="Risk Management")
+profit_target_pct = input.float(3.0, "Profit Target (%)", minval=0.5, maxval=10.0, step=0.1, group="Risk Management")
+
+// Trading Settings
+enable_long = input.bool(true, "Enable Long Trades", group="Trading Settings")
+enable_short = input.bool(true, "Enable Short Trades", group="Trading Settings")
+use_volume_filter = input.bool(true, "Use Volume Filter", group="Trading Settings")
+volume_ma_length = input.int(20, "Volume MA Length", minval=1, maxval=100, group="Trading Settings")
+
+// ============================================================================
+// INDICATOR CALCULATIONS
+// ============================================================================
+
+// RSI Calculation
+rsi = ta.rsi(close, rsi_length)
+
+// Bollinger Bands Calculation
+bb_basis = ta.sma(close, bb_length)
+bb_dev = bb_mult * ta.stdev(close, bb_length)
+bb_upper = bb_basis + bb_dev
+bb_lower = bb_basis - bb_dev
+
+// EMA Calculations
+ema_short_val = ta.ema(close, ema_short)
+ema_long_val = ta.ema(close, ema_long)
+
+// ATR Calculation
+atr = ta.atr(atr_length)
+
+// Volume Filter
+volume_ma = ta.sma(volume, volume_ma_length)
+volume_above_avg = volume > volume_ma
+
+// ============================================================================
+// TREND DETECTION
+// ============================================================================
+
+// Trend Direction
+uptrend = close > ema_long_val and ema_short_val > ema_long_val
+downtrend = close < ema_long_val and ema_short_val < ema_long_val
+sideways = not uptrend and not downtrend
+
+// ============================================================================
+// ENTRY CONDITIONS
+// ============================================================================
+
+// Long Entry Conditions
+long_rsi_condition = rsi < rsi_oversold
+long_bb_condition = close <= bb_lower
+long_trend_condition = uptrend or sideways
+long_volume_condition = not use_volume_filter or volume_above_avg
+
+long_entry = enable_long and long_rsi_condition and long_bb_condition and long_trend_condition and long_volume_condition
+
+// Short Entry Conditions
+short_rsi_condition = rsi > rsi_overbought
+short_bb_condition = close >= bb_upper
+short_trend_condition = downtrend or sideways
+short_volume_condition = not use_volume_filter or volume_above_avg
+
+short_entry = enable_short and short_rsi_condition and short_bb_condition and short_trend_condition and short_volume_condition
+
+// ============================================================================
+// EXIT CONDITIONS
+// ============================================================================
+
+// Long Exit Conditions
+long_rsi_exit = rsi >= rsi_neutral_low and rsi <= rsi_neutral_high
+long_bb_exit = close >= bb_basis
+long_profit_exit = close >= strategy.position_avg_price * (1 + profit_target_pct / 100)
+
+long_exit = long_rsi_exit or long_bb_exit or long_profit_exit
+
+// Short Exit Conditions
+short_rsi_exit = rsi >= rsi_neutral_low and rsi <= rsi_neutral_high
+short_bb_exit = close <= bb_basis
+short_profit_exit = close <= strategy.position_avg_price * (1 - profit_target_pct / 100)
+
+short_exit = short_rsi_exit or short_bb_exit or short_profit_exit
+
+// ============================================================================
+// POSITION SIZING
+// ============================================================================
+
+// Calculate position size based on ATR and risk percentage
+risk_amount = strategy.equity * (max_risk_per_trade / 100)
+atr_risk = atr * atr_mult_sl
+position_size = risk_amount / atr_risk
+
+// Ensure position size doesn't exceed account limits
+max_position_size = strategy.equity / close * 0.95  // Max 95% of equity
+final_position_size = math.min(position_size, max_position_size)
+
+// ============================================================================
+// STRATEGY EXECUTION
+// ============================================================================
+
+// Long Trades
+if long_entry and strategy.position_size == 0
+    stop_loss = close - (atr * atr_mult_sl)
+    take_profit = close + (atr * atr_mult_tp)
+    strategy.entry("Long", strategy.long, qty=final_position_size)
+    strategy.exit("Long Exit", "Long", stop=stop_loss, limit=take_profit)
+
+// Short Trades
+if short_entry and strategy.position_size == 0
+    stop_loss = close + (atr * atr_mult_sl)
+    take_profit = close - (atr * atr_mult_tp)
+    strategy.entry("Short", strategy.short, qty=final_position_size)
+    strategy.exit("Short Exit", "Short", stop=stop_loss, limit=take_profit)
+
+// Manual Exits
+if strategy.position_size > 0 and long_exit
+    strategy.close("Long", comment="Manual Long Exit")
+
+if strategy.position_size < 0 and short_exit
+    strategy.close("Short", comment="Manual Short Exit")
+
+// Emergency Drawdown Protection
+if strategy.netprofit / strategy.initial_capital * 100 < -max_drawdown
+    strategy.close_all(comment="Max Drawdown Reached")
+
+// ============================================================================
+// PLOTTING
+// ============================================================================
+
+// Plot Bollinger Bands
+plot(bb_upper, color=color.blue, title="BB Upper", linewidth=1)
+plot(bb_basis, color=color.orange, title="BB Basis", linewidth=1)
+plot(bb_lower, color=color.blue, title="BB Lower", linewidth=1)
+
+// Plot EMAs
+plot(ema_short_val, color=color.green, title="EMA Short", linewidth=2)
+plot(ema_long_val, color=color.red, title="EMA Long", linewidth=2)
+
+// Fill Bollinger Bands
+fill(plot(bb_upper), plot(bb_lower), color=color.new(color.blue, 95), title="BB Fill")
+
+// Plot Entry Signals
+plotshape(long_entry, style=shape.triangleup, location=location.belowbar, color=color.green, size=size.small, title="Long Entry")
+plotshape(short_entry, style=shape.triangledown, location=location.abovebar, color=color.red, size=size.small, title="Short Entry")
+
+// Plot Exit Signals
+plotshape(long_exit and strategy.position_size > 0, style=shape.xcross, location=location.abovebar, color=color.orange, size=size.small, title="Long Exit")
+plotshape(short_exit and strategy.position_size < 0, style=shape.xcross, location=location.belowbar, color=color.orange, size=size.small, title="Short Exit")
+
+// ============================================================================
+// ALERTS
+// ============================================================================
+
+// Entry Alerts
+alertcondition(long_entry, title="Long Entry Signal", message="Mean Reversion Bot: Long Entry Signal - RSI: {{plot(\"rsi\")}}, Price: {{close}}")
+alertcondition(short_entry, title="Short Entry Signal", message="Mean Reversion Bot: Short Entry Signal - RSI: {{plot(\"rsi\")}}, Price: {{close}}")
+
+// Exit Alerts
+alertcondition(long_exit, title="Long Exit Signal", message="Mean Reversion Bot: Long Exit Signal - RSI: {{plot(\"rsi\")}}, Price: {{close}}")
+alertcondition(short_exit, title="Short Exit Signal", message="Mean Reversion Bot: Short Exit Signal - RSI: {{plot(\"rsi\")}}, Price: {{close}}")
+
+// ============================================================================
+// PERFORMANCE METRICS DISPLAY
+// ============================================================================
+
+// Create a table for performance metrics
+var table performance_table = table.new(position.top_right, 2, 8, bgcolor=color.white, border_width=1)
+
+if barstate.islast
+    table.cell(performance_table, 0, 0, "Metric", text_color=color.black, bgcolor=color.gray)
+    table.cell(performance_table, 1, 0, "Value", text_color=color.black, bgcolor=color.gray)
+    
+    table.cell(performance_table, 0, 1, "Net Profit", text_color=color.black)
+    table.cell(performance_table, 1, 1, str.tostring(strategy.netprofit, "#.##"), text_color=color.black)
+    
+    table.cell(performance_table, 0, 2, "Win Rate", text_color=color.black)
+    win_rate = strategy.wintrades > 0 ? strategy.wintrades / (strategy.wintrades + strategy.losstrades) * 100 : 0
+    table.cell(performance_table, 1, 2, str.tostring(win_rate, "#.##") + "%", text_color=color.black)
+    
+    table.cell(performance_table, 0, 3, "Profit Factor", text_color=color.black)
+    profit_factor = strategy.grossloss != 0 ? strategy.grossprofit / math.abs(strategy.grossloss) : 0
+    table.cell(performance_table, 1, 3, str.tostring(profit_factor, "#.##"), text_color=color.black)
+    
+    table.cell(performance_table, 0, 4, "Max Drawdown", text_color=color.black)
+    table.cell(performance_table, 1, 4, str.tostring(strategy.max_drawdown, "#.##"), text_color=color.black)
+    
+    table.cell(performance_table, 0, 5, "Total Trades", text_color=color.black)
+    table.cell(performance_table, 1, 5, str.tostring(strategy.closedtrades), text_color=color.black)
+    
+    table.cell(performance_table, 0, 6, "RSI", text_color=color.black)
+    table.cell(performance_table, 1, 6, str.tostring(rsi, "#.##"), text_color=color.black)
+    
+    table.cell(performance_table, 0, 7, "Position", text_color=color.black)
+    position_text = strategy.position_size > 0 ? "Long" : strategy.position_size < 0 ? "Short" : "Flat"
+    table.cell(performance_table, 1, 7, position_text, text_color=color.black)

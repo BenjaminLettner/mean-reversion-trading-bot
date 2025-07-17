@@ -1,0 +1,99 @@
+{
+  "strategy_name": "Mean Reversion v6",
+  "version": "1.0.0",
+  "description": "Advanced mean reversion strategy using RSI, Bollinger Bands, ATR, and EMA filters",
+  
+  "indicators": {
+    "rsi": {
+      "length": 14,
+      "oversold": 30,
+      "overbought": 70,
+      "neutral_low": 45,
+      "neutral_high": 55
+    },
+    "bollinger_bands": {
+      "length": 20,
+      "multiplier": 2.0,
+      "source": "close"
+    },
+    "ema": {
+      "short": 20,
+      "long": 100
+    },
+    "atr": {
+      "length": 14,
+      "stop_loss_multiplier": 1.5,
+      "take_profit_multiplier": 2.0
+    },
+    "volume": {
+      "ma_length": 20,
+      "enable_filter": true
+    }
+  },
+  
+  "entry_conditions": {
+    "long": {
+      "rsi_threshold": 30,
+      "bb_touch_lower": true,
+      "trend_filter": ["uptrend", "sideways"],
+      "volume_above_average": true
+    },
+    "short": {
+      "rsi_threshold": 70,
+      "bb_touch_upper": true,
+      "trend_filter": ["downtrend", "sideways"],
+      "volume_above_average": true
+    }
+  },
+  
+  "exit_conditions": {
+    "rsi_neutral_zone": true,
+    "bb_middle_reversion": true,
+    "profit_target_percent": 3.0,
+    "atr_based_stops": true
+  },
+  
+  "risk_management": {
+    "max_risk_per_trade": 2.0,
+    "max_total_exposure": 10.0,
+    "max_drawdown": 20.0,
+    "position_sizing": "atr_based",
+    "emergency_stop": true
+  },
+  
+  "trading_settings": {
+    "enable_long": true,
+    "enable_short": true,
+    "initial_capital": 10000,
+    "commission": 0.001,
+    "slippage": 0.0002
+  },
+  
+  "timeframes": {
+    "primary": "1h",
+    "supported": ["15m", "1h", "4h", "1d"],
+    "multi_timeframe": false
+  },
+  
+  "optimization": {
+    "parameter_ranges": {
+      "rsi_length": [10, 20],
+      "rsi_oversold": [20, 40],
+      "rsi_overbought": [60, 80],
+      "bb_length": [15, 25],
+      "bb_multiplier": [1.5, 2.5],
+      "ema_short": [15, 25],
+      "ema_long": [80, 120]
+    },
+    "optimization_metric": "sharpe_ratio",
+    "walk_forward": true,
+    "out_of_sample_ratio": 0.3
+  },
+  
+  "alerts": {
+    "entry_signals": true,
+    "exit_signals": true,
+    "risk_alerts": true,
+    "performance_alerts": true
+  }
+}

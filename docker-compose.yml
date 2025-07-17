@@ -1,0 +1,178 @@
+version: '3.8'
+
+services:
+  # Main trading bot application
+  trading-bot:
+    build: .
+    container_name: mean-reversion-bot
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      - ENVIRONMENT=production
+      - LOG_LEVEL=INFO
+      - REDIS_URL=redis://redis:6379
+      - POSTGRES_URL=postgresql://trader:trading123@postgres:5432/tradingdb
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+      - ./config:/app/config
+    depends_on:
+      - redis
+      - postgres
+    networks:
+      - trading-network
+
+  # TradingView webhook server for automation
+  webhook-server:
+    build: .
+    container_name: tradingview-webhook
+    restart: unless-stopped
+    command: python src/webhook_server.py
+    ports:
+      - "8081:8080"
+    environment:
+      - ENVIRONMENT=production
+      - LOG_LEVEL=INFO
+      - ENABLE_LIVE_TRADING=false
+      - TRADINGVIEW_WEBHOOK_SECRET=your_secret_key_here
+      - POSTGRES_URL=postgresql://trader:trading123@postgres:5432/tradingdb
+    volumes:
+      - ./src:/app/src
+      - ./logs:/app/logs
+    depends_on:
+      - postgres
+    networks:
+      - trading-network
+
+  # Redis for caching and session management
+  redis:
+    image: redis:7-alpine
+    container_name: trading-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+    networks:
+      - trading-network
+
+  # PostgreSQL for trade history and analytics
+  postgres:
+    image: postgres:15-alpine
+    container_name: trading-postgres
+    restart: unless-stopped
+    ports:
+      - "5432:5432"
+    environment:
+      - POSTGRES_DB=tradingdb
+      - POSTGRES_USER=trader
+      - POSTGRES_PASSWORD=trading123
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./scripts/init_db.sql:/docker-entrypoint-initdb.d/init_db.sql
+    networks:
+      - trading-network
+
+  # Backtesting service
+  backtesting:
+    build: .
+    container_name: trading-backtesting
+    restart: unless-stopped
+    command: python backtesting/backtest_runner.py
+    environment:
+      - ENVIRONMENT=backtesting
+      - LOG_LEVEL=DEBUG
+      - POSTGRES_URL=postgresql://trader:trading123@postgres:5432/tradingdb
+    volumes:
+      - ./backtesting:/app/backtesting
+      - ./data:/app/data
+      - ./results:/app/results
+    depends_on:
+      - postgres
+    networks:
+      - trading-network
+
+  # Performance monitoring dashboard
+  dashboard:
+    build: .
+    container_name: trading-dashboard
+    restart: unless-stopped
+    command: python dashboard/app.py
+    ports:
+      - "3000:3000"
+    environment:
+      - ENVIRONMENT=dashboard
+      - POSTGRES_URL=postgresql://trader:trading123@postgres:5432/tradingdb
+      - REDIS_URL=redis://redis:6379
+    volumes:
+      - ./dashboard:/app/dashboard
+      - ./static:/app/static
+    depends_on:
+      - postgres
+      - redis
+    networks:
+      - trading-network
+
+  # Jupyter notebook for analysis
+  jupyter:
+    build: .
+    container_name: trading-jupyter
+    restart: unless-stopped
+    command: jupyter lab --ip=0.0.0.0 --port=8888 --no-browser --allow-root --NotebookApp.token=''
+    ports:
+      - "8888:8888"
+    environment:
+      - JUPYTER_ENABLE_LAB=yes
+    volumes:
+      - ./notebooks:/app/notebooks
+      - ./data:/app/data
+      - ./results:/app/results
+    networks:
+      - trading-network
+
+  # Prometheus for metrics collection
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: trading-prometheus
+    restart: unless-stopped
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus_data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/etc/prometheus/console_libraries'
+      - '--web.console.templates=/etc/prometheus/consoles'
+      - '--storage.tsdb.retention.time=200h'
+      - '--web.enable-lifecycle'
+    networks:
+      - trading-network
+
+  # Grafana for visualization
+  grafana:
+    image: grafana/grafana:latest
+    container_name: trading-grafana
+    restart: unless-stopped
+    ports:
+      - "3001:3000"
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning
+    networks:
+      - trading-network
+
+volumes:
+  redis_data:
+  postgres_data:
+  prometheus_data:
+  grafana_data:
+
+networks:
+  trading-network:
+    driver: bridge
