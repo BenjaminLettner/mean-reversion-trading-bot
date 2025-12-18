@@ -83,3 +83,5 @@ python-dateutil==2.8.2
 pytz==2023.3
 tqdm==4.66.1
 colorama==0.4.6
+fonttools>=4.61.0 # not directly required, pinned by Snyk to avoid a vulnerability
+tornado>=6.5.3 # not directly required, pinned by Snyk to avoid a vulnerability
